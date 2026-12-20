@@ -1,0 +1,197 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Binance Profitable Triangular Arbitrage</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0b1120;color:#e5e7eb;font-family:Arial,sans-serif}
+header{text-align:center;padding:24px 12px;background:#111b2e;border-bottom:1px solid #26344b}
+h1{font-size:22px;color:#f0b90b;margin:0 0 8px}
+header p{color:#94a3b8;margin:0;font-size:13px}
+.container{max-width:1100px;margin:auto;padding:18px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.stat{background:#142137;padding:16px 8px;border-radius:10px;text-align:center}
+.stat span{display:block;color:#94a3b8;font-size:12px}
+.stat strong{display:block;font-size:20px;margin-top:9px;overflow-wrap:anywhere}
+.green{color:#22c55e}
+.yellow{color:#f0b90b}
+.controls{display:flex;gap:10px;flex-wrap:wrap;margin:20px 0}
+button{background:#f0b90b;color:#111827;border:0;border-radius:7px;padding:12px 17px;font-weight:bold}
+button.secondary{background:#26344b;color:white}
+#status{color:#94a3b8;font-size:13px;align-self:center}
+.table-wrap{overflow-x:auto;background:#142137;border-radius:10px}
+table{width:100%;border-collapse:collapse;min-width:650px}
+th,td{padding:14px 10px;text-align:left;border-bottom:1px solid #26344b;font-size:13px}
+th{color:#f0b90b}
+.profit{color:#22c55e;font-weight:bold}
+.empty{text-align:center;padding:35px 15px;color:#94a3b8;line-height:1.8}
+.notice{margin-top:18px;padding:14px;background:#17243a;border-radius:8px;color:#94a3b8;font-size:12px;line-height:1.7}
+footer{text-align:center;color:#64748b;padding:25px;font-size:12px}
+@media(max-width:550px){
+ .stats{grid-template-columns:repeat(2,1fr)}
+ h1{font-size:19px}
+}
+</style>
+</head>
+<body>
+
+<header>
+<h1>BINANCE TRIANGULAR ARBITRAGE</h1>
+<p>Profitable Opportunities Only | Binance Spot</p>
+</header>
+
+<div class="container">
+
+<div class="stats">
+<div class="stat"><span>Markets Scanned</span><strong id="markets">0</strong></div>
+<div class="stat"><span>Routes Scanned</span><strong id="routes">0</strong></div>
+<div class="stat"><span>Profitable Routes</span><strong id="profitable" class="green">0</strong></div>
+<div class="stat"><span>Starting Capital</span><strong class="yellow">$100</strong></div>
+<div class="stat"><span>Best Net Profit</span><strong id="best" class="green">$0.0000</strong></div>
+<div class="stat"><span>Refresh</span><strong>10 sec</strong></div>
+</div>
+
+<div class="controls">
+<button onclick="scan()">SCAN NOW</button>
+<button class="secondary" onclick="toggleAuto()" id="autoBtn">AUTO: ON</button>
+<span id="status">Connecting...</span>
+</div>
+
+<h3 style="color:#f0b90b">Profitable Opportunities</h3>
+
+<div class="table-wrap">
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Triangular Route</th>
+<th>Final USDT</th>
+<th>Net Profit</th>
+<th>Profit %</th>
+</tr>
+</thead>
+<tbody id="results">
+<tr><td colspan="5" class="empty">Loading...</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="notice">
+<strong>Profit filter:</strong> Only routes with positive estimated net profit after three trading fees are displayed. Negative and zero-profit routes are hidden.
+
+<br><br>
+<strong>Important:</strong> Results use top-of-book prices and quantities, not full order-book depth. Positive results are estimates, not guaranteed executions. Further checks of order-book depth, exchange filters and actual fees are necessary.
+</div>
+</div>
+
+<footer>Binance Spot Triangular Arbitrage Scanner</footer>
+
+<script>
+let auto=true;
+let timer=null;
+let busy=false;
+
+async function scan(){
+ if(busy)return;
+ busy=true;
+
+ document.getElementById("status").textContent="Scanning Binance...";
+
+ try{
+  const response=await fetch("/api/scan?t="+Date.now(),{
+   cache:"no-store"
+  });
+
+  const data=await response.json();
+
+  if(!response.ok || !data.success){
+   throw new Error(data.error||"API error");
+  }
+
+  document.getElementById("markets").textContent=data.marketsScanned;
+  document.getElementById("routes").textContent=data.routesFound;
+
+  // Strictly exclude zero and negative profits.
+  const profitable=(data.opportunities||[])
+   .filter(r=>
+    Number.isFinite(Number(r.profit)) &&
+    Number.isFinite(Number(r.profitPercent)) &&
+    Number(r.profit)>0 &&
+    Number(r.profitPercent)>0
+   )
+   .sort((a,b)=>Number(b.profit)-Number(a.profit));
+
+  document.getElementById("profitable").textContent=
+   data.profitableRoutes;
+
+  const best=profitable.length?Number(profitable[0].profit):0;
+
+  document.getElementById("best").textContent=
+   "$"+best.toFixed(4);
+
+  const tbody=document.getElementById("results");
+
+  if(profitable.length===0){
+   tbody.innerHTML=`
+    <tr>
+     <td colspan="5" class="empty">
+      <strong>No profitable opportunities currently.</strong>
+      <br>All scanned routes are losing money or have zero profit.
+      <br>Scanner will automatically check again.
+     </td>
+    </tr>`;
+  }else{
+   tbody.innerHTML=profitable.map((r,i)=>`
+    <tr>
+     <td>${i+1}</td>
+     <td>${r.route.map(x=>escapeHTML(x)).join("<br>")}</td>
+     <td>$${Number(r.finalAmount).toFixed(5)}</td>
+     <td class="profit">+$${Number(r.profit).toFixed(5)}</td>
+     <td class="profit">+${Number(r.profitPercent).toFixed(5)}%</td>
+    </tr>
+   `).join("");
+  }
+
+  document.getElementById("status").textContent=
+   "Updated: "+new Date().toLocaleTimeString();
+
+ }catch(error){
+  document.getElementById("status").textContent="Error: "+error.message;
+  document.getElementById("results").innerHTML=
+   `<tr><td colspan="5" class="empty">${escapeHTML(error.message)}</td></tr>`;
+ }finally{
+  busy=false;
+ }
+}
+
+function escapeHTML(value){
+ return String(value).replace(/[&<>"']/g,c=>({
+  "&":"&amp;",
+  "<":"&lt;",
+  ">":"&gt;",
+  '"':"&quot;",
+  "'":"&#39;"
+ }[c]));
+}
+
+function toggleAuto(){
+ auto=!auto;
+ document.getElementById("autoBtn").textContent=
+  "AUTO: "+(auto?"ON":"OFF");
+ if(auto)startAuto();
+ else clearInterval(timer);
+}
+
+function startAuto(){
+ clearInterval(timer);
+ if(auto)timer=setInterval(scan,10000);
+}
+
+scan();
+startAuto();
+</script>
+</body>
+</html>
